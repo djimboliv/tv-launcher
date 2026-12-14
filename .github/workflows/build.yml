@@ -1,4 +1,4 @@
-name: Build Philips Glass UI v12
+name: Build Philips Glass UI v13
 
 on:
   push:
@@ -8,7 +8,7 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Сборка APK v12 (сетка с иконками для добавления и привязки кнопок)
+      - name: Сборка APK v13 (привязка стилей Ambilight и меню подсветки на кнопку пульта)
         run: |
           mkdir -p src/com/custom/philipslauncher res/xml build/classes
 
@@ -26,8 +26,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               package="com.custom.philipslauncher"
-              android:versionCode="12"
-              android:versionName="12.0">
+              android:versionCode="13"
+              android:versionName="13.0">
               <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="29" />
               <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -51,7 +51,6 @@ jobs:
                           <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
                       </intent-filter>
                   </activity>
-
                   <service
                       android:name=".KeyInterceptService"
                       android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
@@ -88,7 +87,7 @@ jobs:
                   String pkg = pkgCs.toString();
                   if (pkg.equals(getPackageName())) return;
 
-                  if (waitingForKey && (pkg.equals("ru.ivi.client") || pkg.contains("netflix") || pkg.contains("rakuten") || pkg.contains("amazon") || pkg.contains("okko"))) {
+                  if (waitingForKey && (pkg.equals("ru.ivi.client") || pkg.contains("netflix") || pkg.contains("rakuten") || pkg.contains("primevideo"))) {
                       waitingForKey = false;
                       Intent pick = new Intent(this, MainActivity.class);
                       pick.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -106,9 +105,9 @@ jobs:
                   }
 
                   SharedPreferences prefs = getSharedPreferences("launcher_prefs", MODE_PRIVATE);
-                  String redirectedPkg = prefs.getString("bind_pkg:" + pkg, null);
-                  if (redirectedPkg != null && !redirectedPkg.isEmpty() && !redirectedPkg.equals(pkg)) {
-                      launchPackage(redirectedPkg);
+                  String redirectedTarget = prefs.getString("bind_pkg:" + pkg, null);
+                  if (redirectedTarget != null && !redirectedTarget.isEmpty() && !redirectedTarget.equals(pkg)) {
+                      launchTarget(redirectedTarget);
                   }
               }
 
@@ -161,7 +160,7 @@ jobs:
                   if (code == KeyEvent.KEYCODE_HOME) {
                       if (event.getAction() == KeyEvent.ACTION_DOWN) {
                           Intent home = new Intent(this, MainActivity.class);
-                          home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                          home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                           startActivity(home);
                       }
                       return true;
@@ -170,10 +169,10 @@ jobs:
                   if (code != 0 || scan != 0) {
                       SharedPreferences prefs = getSharedPreferences("launcher_prefs", MODE_PRIVATE);
                       String keyId = code + ":" + scan;
-                      String targetPkg = prefs.getString("bind_" + keyId, null);
-                      if (targetPkg != null && !targetPkg.isEmpty()) {
+                      String target = prefs.getString("bind_" + keyId, null);
+                      if (target != null && !target.isEmpty()) {
                           if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                              launchPackage(targetPkg);
+                              launchTarget(target);
                           }
                           return true;
                       }
@@ -182,11 +181,19 @@ jobs:
                   return super.onKeyEvent(event);
               }
 
-              private void launchPackage(String pkg) {
+              private void launchTarget(String target) {
                   try {
+                      if (target.startsWith("action:")) {
+                          String actionName = target.substring("action:".length());
+                          Intent intent = new Intent(actionName);
+                          intent.addCategory(Intent.CATEGORY_DEFAULT);
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                          startActivity(intent);
+                          return;
+                      }
                       PackageManager pm = getPackageManager();
-                      Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
-                      if (launch == null) launch = pm.getLaunchIntentForPackage(pkg);
+                      Intent launch = pm.getLeanbackLaunchIntentForPackage(target);
+                      if (launch == null) launch = pm.getLaunchIntentForPackage(target);
                       if (launch != null) {
                           launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                           startActivity(launch);
@@ -244,6 +251,9 @@ jobs:
           import java.util.Set;
 
           public class MainActivity extends Activity {
+              private static final String ACTION_AMBILIGHT_STYLE = "org.droidtv.ambilight.AMBILIGHTSTYLE";
+              private static final String ACTION_AMBILIGHT_OSD = "org.droidtv.ambilight.AMBILIGHTOSD";
+
               private PackageManager pm;
               private SharedPreferences prefs;
               private List<AppEntry> allApps = new ArrayList<AppEntry>();
@@ -347,10 +357,10 @@ jobs:
 
                   if (code != 0 || scan != 0) {
                       String keyId = code + ":" + scan;
-                      String targetPkg = prefs.getString("bind_" + keyId, null);
-                      if (targetPkg != null && !targetPkg.isEmpty()) {
+                      String target = prefs.getString("bind_" + keyId, null);
+                      if (target != null && !target.isEmpty()) {
                           if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                              launchByPkg(targetPkg);
+                              launchByTarget(target);
                           }
                           return true;
                       }
@@ -361,13 +371,12 @@ jobs:
 
               private void startUniversalKeyBind() {
                   String[] menuItems = new String[] {
-                      "🎯 Нажать кнопку на пульте и выбрать приложение",
+                      "🎯 Нажать кнопку на пульте и выбрать действие/приложение",
                       "📺 Переназначить кнопку IVI (перехват системного запуска IVI)",
                       "🗑 Сбросить все привязанные кнопки пульта"
                   };
-
                   AlertDialog.Builder menu = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-                  menu.setTitle("Управление кнопками пульта (v12)");
+                  menu.setTitle("Управление кнопками пульта (v13)");
                   menu.setItems(menuItems, new DialogInterface.OnClickListener() {
                       @Override
                       public void onClick(DialogInterface dialog, int which) {
@@ -387,7 +396,7 @@ jobs:
                   KeyInterceptService.waitingForKey = true;
                   AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
                   b.setTitle("Нажмите кнопку на пульте");
-                  b.setMessage("Нажмите любую кнопку, которую хотите перепривязать (например, IVI, Netflix, Rakuten или цветную кнопку).\n\nДля отмены нажмите кнопку «Назад».");
+                  b.setMessage("Нажмите любую кнопку, которую хотите перепривязать (на новом пульте G20S Pro или штатном пульте Philips). Для отмены нажмите Назад.");
                   b.setOnCancelListener(new DialogInterface.OnCancelListener() {
                       @Override
                       public void onCancel(DialogInterface dialog) {
@@ -418,13 +427,12 @@ jobs:
                   waitingKeyDialog.show();
               }
 
-              // Сетка с иконками для выбора приложения под кнопку пульта
               private void showBindKeyAppsGrid(final String keyId, final String keyLabel) {
                   scanInstalledApps();
                   allAppsGrid.removeAllViews();
-                  drawerTitle.setText("Выберите приложение для кнопки (" + keyLabel + ")  •  Назад — отмена");
+                  drawerTitle.setText("Выберите действие или приложение (" + keyLabel + ") • Назад — отмена");
 
-                  View first = createGridActionTile("✕", "Отключить привязку", "#55EF4444", new View.OnClickListener() {
+                  View first = createGridActionTile("✕", "Отключить привязку", "#55EF4444", "#88EF4444", new View.OnClickListener() {
                       @Override
                       public void onClick(View v) {
                           prefs.edit().remove("bind_" + keyId).apply();
@@ -435,6 +443,28 @@ jobs:
                   });
                   allAppsGrid.addView(first);
 
+                  View ambiStyleTile = createGridActionTile("🌈", "Стили Ambilight", "#558B5CF6", "#888B5CF6", new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          prefs.edit().putString("bind_" + keyId, "action:" + ACTION_AMBILIGHT_STYLE).apply();
+                          allAppsOverlay.setVisibility(View.GONE);
+                          Toast.makeText(MainActivity.this, "Готово! Кнопка теперь открывает «Стили Ambilight»", Toast.LENGTH_SHORT).show();
+                          renderFavoritesStrip();
+                      }
+                  });
+                  allAppsGrid.addView(ambiStyleTile);
+
+                  View ambiOsdTile = createGridActionTile("💡", "Меню Ambilight", "#55F59E0B", "#88F59E0B", new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          prefs.edit().putString("bind_" + keyId, "action:" + ACTION_AMBILIGHT_OSD).apply();
+                          allAppsOverlay.setVisibility(View.GONE);
+                          Toast.makeText(MainActivity.this, "Готово! Кнопка теперь открывает «Меню Ambilight»", Toast.LENGTH_SHORT).show();
+                          renderFavoritesStrip();
+                      }
+                  });
+                  allAppsGrid.addView(ambiOsdTile);
+
                   for (final AppEntry app : allApps) {
                       View card = createGlassAppCard(
                           app.label, app.icon != null ? app.icon : app.banner, true,
@@ -443,7 +473,7 @@ jobs:
                               public void onClick(View v) {
                                   prefs.edit().putString("bind_" + keyId, app.pkg).apply();
                                   allAppsOverlay.setVisibility(View.GONE);
-                                  Toast.makeText(MainActivity.this, "Готово! Кнопка теперь открывает «" + app.label + "»", Toast.LENGTH_LONG).show();
+                                  Toast.makeText(MainActivity.this, "Готово! Кнопка теперь открывает «" + app.label + "»", Toast.LENGTH_SHORT).show();
                                   renderFavoritesStrip();
                               }
                           },
@@ -453,7 +483,7 @@ jobs:
                   }
 
                   allAppsOverlay.setVisibility(View.VISIBLE);
-                  if (first != null) first.requestFocus();
+                  if (ambiStyleTile != null) ambiStyleTile.requestFocus();
               }
 
               private void clearAllBoundKeys() {
@@ -508,15 +538,15 @@ jobs:
                   bgWallpaper = new ImageView(this);
                   bgWallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
                   screen.addView(bgWallpaper, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   View topBottomShade = new View(this);
                   GradientDrawable vignette = new GradientDrawable(
-                          GradientDrawable.Orientation.TOP_BOTTOM,
-                          new int[]{Color.parseColor("#55000000"), Color.TRANSPARENT, Color.TRANSPARENT, Color.parseColor("#88000000")});
+                      GradientDrawable.Orientation.TOP_BOTTOM,
+                      new int[]{Color.parseColor("#55000000"), Color.TRANSPARENT, Color.TRANSPARENT, Color.parseColor("#AA000000")});
                   topBottomShade.setBackground(vignette);
                   screen.addView(topBottomShade, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
@@ -528,16 +558,16 @@ jobs:
                   topBar.setOrientation(LinearLayout.HORIZONTAL);
                   topBar.setGravity(Gravity.CENTER_VERTICAL);
 
-                  topBar.addView(createTopPill("❖  Все приложения", new View.OnClickListener() {
+                  topBar.addView(createTopPill("❖ Все приложения", new View.OnClickListener() {
                       @Override public void onClick(View v) { showAllAppsDrawer(); }
                   }));
-                  topBar.addView(createTopPill("🎯  Привязать кнопку пульта", new View.OnClickListener() {
+                  topBar.addView(createTopPill("🎯 Привязать кнопку пульта", new View.OnClickListener() {
                       @Override public void onClick(View v) { startUniversalKeyBind(); }
                   }));
-                  topBar.addView(createTopPill("⚙  Настройки ТВ", new View.OnClickListener() {
+                  topBar.addView(createTopPill("⚙ Настройки ТВ", new View.OnClickListener() {
                       @Override public void onClick(View v) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
                   }));
-                  topBar.addView(createTopPill("🌐  Wi-Fi", new View.OnClickListener() {
+                  topBar.addView(createTopPill("🌐 Wi-Fi", new View.OnClickListener() {
                       @Override public void onClick(View v) { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
                   }));
 
@@ -574,7 +604,7 @@ jobs:
                   root.addView(photoWindow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
                   TextView hintView = new TextView(this);
-                  hintView.setText("Избранное  •  Удерживайте OK на карточке для меню удаления");
+                  hintView.setText("Избранное • Удерживайте OK на карточке для меню удаления");
                   hintView.setTextColor(Color.parseColor("#CCFFFFFF"));
                   hintView.setShadowLayer(4f, 0f, 2f, Color.BLACK);
                   hintView.setTextSize(12);
@@ -596,7 +626,7 @@ jobs:
 
                   root.addView(appScroll);
                   screen.addView(root, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   allAppsOverlay = new FrameLayout(this);
                   allAppsOverlay.setBackgroundColor(Color.parseColor("#E00B0F19"));
@@ -625,7 +655,7 @@ jobs:
 
                   allAppsOverlay.addView(drawerBox);
                   screen.addView(allAppsOverlay, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   setContentView(screen);
               }
@@ -788,11 +818,10 @@ jobs:
                   }
               }
 
-              // Красивая сетка стеклянных карточек с иконками и галочками для кнопки "+"
               private void showAddAppsGrid() {
                   scanInstalledApps();
                   allAppsGrid.removeAllViews();
-                  drawerTitle.setText("Добавление на главный экран  •  OK — выбрать/убрать  •  Назад — готово");
+                  drawerTitle.setText("Добавление на главный экран • OK — выбрать/убрать • Назад — готово");
 
                   List<String> favPkgs = getSavedFavorites();
                   View first = null;
@@ -870,7 +899,7 @@ jobs:
                   inner.addView(innerTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
                   cardBox.addView(inner, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   final TextView checkBadge = new TextView(this);
                   checkBadge.setText("✓");
@@ -886,7 +915,7 @@ jobs:
                   checkBadge.setVisibility(selected[0] ? View.VISIBLE : View.GONE);
 
                   FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+                      FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
                   badgeLp.gravity = Gravity.TOP | Gravity.END;
                   badgeLp.setMargins(0, 6, 8, 0);
                   cardBox.addView(checkBadge, badgeLp);
@@ -952,7 +981,7 @@ jobs:
                   return wrapper;
               }
 
-              private View createGridActionTile(String bigSymbol, String label, String tintHex, final View.OnClickListener onClick) {
+              private View createGridActionTile(String bigSymbol, String label, String tintHex, String focusTintHex, final View.OnClickListener onClick) {
                   LinearLayout wrapper = new LinearLayout(this);
                   wrapper.setOrientation(LinearLayout.VERTICAL);
                   wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -975,20 +1004,20 @@ jobs:
                   normalBoxBg.setStroke(2, Color.parseColor("#66FFFFFF"));
 
                   final GradientDrawable focusedBoxBg = new GradientDrawable();
-                  focusedBoxBg.setColor(Color.parseColor("#88EF4444"));
+                  focusedBoxBg.setColor(Color.parseColor(focusTintHex));
                   focusedBoxBg.setCornerRadius(16f);
                   focusedBoxBg.setStroke(5, Color.parseColor("#FFD600"));
 
                   cardBox.setBackground(normalBoxBg);
 
                   TextView sym = new TextView(this);
-                  sym.setText(bigSymbol + "  " + label);
+                  sym.setText(bigSymbol + " " + label);
                   sym.setTextColor(Color.WHITE);
                   sym.setTextSize(15);
                   sym.setTypeface(Typeface.DEFAULT_BOLD);
                   sym.setGravity(Gravity.CENTER);
                   cardBox.addView(sym, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   final TextView bottomCaption = new TextView(this);
                   bottomCaption.setText(label);
@@ -1031,7 +1060,7 @@ jobs:
               private void showAllAppsDrawer() {
                   scanInstalledApps();
                   allAppsGrid.removeAllViews();
-                  drawerTitle.setText("Все приложения  •  OK — запуск  •  Назад — выход");
+                  drawerTitle.setText("Все приложения • OK — запуск • Назад — выход");
                   View first = null;
                   for (final AppEntry app : allApps) {
                       View card = createGlassAppCard(
@@ -1109,7 +1138,7 @@ jobs:
                   inner.addView(innerTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
                   cardBox.addView(inner, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   final TextView bottomCaption = new TextView(this);
                   bottomCaption.setText(title);
@@ -1202,7 +1231,7 @@ jobs:
                   sym.setTypeface(Typeface.DEFAULT_BOLD);
                   sym.setGravity(Gravity.CENTER);
                   cardBox.addView(sym, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   final TextView bottomCaption = new TextView(this);
                   bottomCaption.setText(label);
@@ -1228,9 +1257,12 @@ jobs:
                   wrapper.setOnKeyListener(new View.OnKeyListener() {
                       @Override
                       public boolean onKey(View v, int keyCode, KeyEvent event) {
-                          if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) && event.getAction() == KeyEvent.ACTION_UP) {
-                              onClick.onClick(v);
-                              return true;
+                          if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                              if (event.getAction() == KeyEvent.ACTION_DOWN) return true;
+                              if (event.getAction() == KeyEvent.ACTION_UP) {
+                                  onClick.onClick(v);
+                                  return true;
+                              }
                           }
                           return false;
                       }
@@ -1270,31 +1302,46 @@ jobs:
                   pill.setOnKeyListener(new View.OnKeyListener() {
                       @Override
                       public boolean onKey(View v, int keyCode, KeyEvent event) {
-                          if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) && event.getAction() == KeyEvent.ACTION_UP) {
-                              listener.onClick(v);
-                              return true;
+                          if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                              if (event.getAction() == KeyEvent.ACTION_DOWN) return true;
+                              if (event.getAction() == KeyEvent.ACTION_UP) {
+                                  listener.onClick(v);
+                                  return true;
+                              }
                           }
                           return false;
                       }
                   });
 
                   LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                   lp.setMargins(0, 0, 12, 0);
                   pill.setLayoutParams(lp);
                   return pill;
               }
 
-              private void launchByPkg(String pkg) {
+              private void launchByTarget(String target) {
+                  if (target.startsWith("action:")) {
+                      try {
+                          String actionName = target.substring("action:".length());
+                          Intent intent = new Intent(actionName);
+                          intent.addCategory(Intent.CATEGORY_DEFAULT);
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                          startActivity(intent);
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Ошибка запуска Ambilight: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                      }
+                      return;
+                  }
                   for (AppEntry e : allApps) {
-                      if (e.pkg.equals(pkg)) {
+                      if (e.pkg.equals(target)) {
                           launchEntry(e, e.label);
                           return;
                       }
                   }
                   try {
-                      Intent intent = pm.getLeanbackLaunchIntentForPackage(pkg);
-                      if (intent == null) intent = pm.getLaunchIntentForPackage(pkg);
+                      Intent intent = pm.getLeanbackLaunchIntentForPackage(target);
+                      if (intent == null) intent = pm.getLaunchIntentForPackage(target);
                       if (intent != null) {
                           intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                           startActivity(intent);
@@ -1334,11 +1381,11 @@ jobs:
           cd build && zip -uj unsigned.apk classes.dex && cd ..
           "$BUILD_TOOLS/zipalign" -f 4 build/unsigned.apk build/aligned.apk
 
-          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out launcher.apk build/aligned.apk
 
       - name: Выгрузка готового APK
         uses: actions/upload-artifact@v4
         with:
-          name: philips-glass-ui-v12
+          name: philips-glass-ui-v13
           path: launcher.apk
